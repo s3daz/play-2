@@ -14,31 +14,39 @@ import {
   FlaskConical,
   Dna,
   HelpCircle,
-  Clock
+  Clock,
+  Upload
 } from 'lucide-react';
+import Papa from 'papaparse';
+import * as pdfjsLib from 'pdfjs-dist';
 import confetti from 'canvas-confetti';
+
+// Configure PDF.js worker using a more reliable CDN link matched to the package version
+pdfjsLib.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjsLib.version}/build/pdf.worker.min.mjs`;
 import { PRIZES, QUESTIONS, SAFETY_LEVELS } from './data/questions';
 import { Category, GameState, Question } from './types';
 
 // Helper to format currency
 const formatMoney = (amount: number) => {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat('ar-SA', {
     style: 'currency',
-    currency: 'USD',
+    currency: 'SAR',
     maximumFractionDigits: 0,
   }).format(amount);
 };
 
 const CATEGORY_ICONS: Record<Category, React.ReactNode> = {
-  Mathematics: <Calculator className="w-5 h-5" />,
-  Physics: <Zap className="w-5 h-5" />,
-  Chemistry: <FlaskConical className="w-5 h-5" />,
-  Biology: <Dna className="w-5 h-5" />,
-  General: <HelpCircle className="w-5 h-5" />
+  'رياضيات': <Calculator className="w-5 h-5" />,
+  'فيزياء': <Zap className="w-5 h-5" />,
+  'كيمياء': <FlaskConical className="w-5 h-5" />,
+  'أحياء': <Dna className="w-5 h-5" />,
+  'عام': <HelpCircle className="w-5 h-5" />
 };
 
 export default function App() {
   const [gameState, setGameState] = useState<'start' | 'playing' | 'gameOver' | 'won'>('start');
+  const [playerName, setPlayerName] = useState(() => localStorage.getItem('billionaire_name') || '');
+  const [leaderboard, setLeaderboard] = useState<{ player_name: string, score: number }[]>([]);
   const [currentLevel, setCurrentLevel] = useState(0);
   const [lifelines, setLifelines] = useState({
     fiftyFifty: true,
@@ -47,8 +55,9 @@ export default function App() {
     askAudience: true
   });
   const [gameQuestions, setGameQuestions] = useState<Question[]>(QUESTIONS);
-  const [selectedCategories, setSelectedCategories] = useState<Category[]>(['Mathematics', 'Physics', 'Chemistry', 'Biology']);
+  const [selectedCategories, setSelectedCategories] = useState<Category[]>(['رياضيات', 'فيزياء', 'كيمياء', 'أحياء']);
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
+  const [customQuestions, setCustomQuestions] = useState<Question[] | null>(null);
   const [audienceData, setAudienceData] = useState<number[] | null>(null);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [isAnswerRevealed, setIsAnswerRevealed] = useState(false);
@@ -62,6 +71,30 @@ export default function App() {
 
   const [walkedAwayAmount, setWalkedAwayAmount] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (gameState === 'start') {
+      fetch('/api/leaderboard')
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data)) setLeaderboard(data);
+        })
+        .catch(err => console.error("Leaderboard fetch error:", err));
+    }
+  }, [gameState]);
+
+  const submitScore = useCallback(async (finalScore: number) => {
+    if (!playerName.trim() || finalScore <= 0) return;
+    try {
+      await fetch('/api/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_name: playerName, score: finalScore })
+      });
+    } catch (err) {
+      console.error("Score submission error:", err);
+    }
+  }, [playerName]);
+
   const currentQuestion = useMemo(() => gameQuestions[currentLevel] || QUESTIONS[0], [currentLevel, gameQuestions]);
   const currentPrize = currentLevel > 0 ? PRIZES[currentLevel - 1] : 0;
   const safePrize = useMemo(() => {
@@ -74,20 +107,62 @@ export default function App() {
   }, [currentLevel]);
 
   const startGame = () => {
-    // Filter questions based on selected categories
-    const filtered = QUESTIONS.filter(q => selectedCategories.includes(q.category));
+    if (!playerName.trim()) {
+      alert("يرجى إدخال اسمك أولاً!");
+      return;
+    }
+    localStorage.setItem('billionaire_name', playerName);
     
-    // If we have fewer than 30, we'll repeat or just use what we have
-    // but the user expects a 30-step ladder. 
-    // We'll pad it if necessary by sorting by difficulty
-    const finalPool = [...filtered].sort((a, b) => a.difficulty - b.difficulty);
+    // Determine which questions to use
+    const pool = customQuestions || QUESTIONS;
     
-    if (finalPool.length === 0) {
-      alert("Please select at least one category!");
+    // Filter questions based on selected categories (only if not using custom)
+    const filtered = customQuestions 
+      ? pool 
+      : pool.filter(q => selectedCategories.includes(q.category));
+    
+    if (filtered.length === 0) {
+      alert("يرجى اختيار فئة واحدة على الأقل!");
       return;
     }
 
-    setGameQuestions(finalPool);
+    // Group by difficulty
+    const byDifficulty: Record<number, Question[]> = {};
+    filtered.forEach(q => {
+      const diff = q.difficulty || 1;
+      if (!byDifficulty[diff]) byDifficulty[diff] = [];
+      byDifficulty[diff].push(q);
+    });
+
+    // Pick 30 questions, one for each level
+    const final30: Question[] = [];
+    const usedIds = new Set<string>();
+    const allDifficulties = Object.keys(byDifficulty).map(Number).sort((a, b) => a - b);
+
+    for (let level = 1; level <= 30; level++) {
+      let sourceDiff = level;
+      if (!byDifficulty[sourceDiff]) {
+        sourceDiff = allDifficulties.reduce((prev, curr) => 
+          Math.abs(curr - level) < Math.abs(prev - level) ? curr : prev, allDifficulties[0] || 1
+        );
+      }
+      
+      const options = (byDifficulty[sourceDiff] || filtered).filter(q => !usedIds.has(q.id));
+      
+      let pick: Question;
+      if (options.length > 0) {
+        pick = options[Math.floor(Math.random() * options.length)];
+      } else {
+        // Fallback to allowing repeats if we run out of unique questions for this difficulty
+        const allPossible = (byDifficulty[sourceDiff] || filtered);
+        pick = allPossible[Math.floor(Math.random() * allPossible.length)];
+      }
+      
+      final30.push({ ...pick, difficulty: level });
+      usedIds.add(pick.id);
+    }
+
+    setGameQuestions(final30);
     setGameState('playing');
     setCurrentLevel(0);
     setLifelines({ fiftyFifty: true, askAI: true, phoneAFriend: true, askAudience: true });
@@ -100,11 +175,13 @@ export default function App() {
   };
 
   const handleWalkAway = () => {
-    setWalkedAwayAmount(currentPrize);
+    const finalPrize = currentPrize;
+    setWalkedAwayAmount(finalPrize);
     setGameState('gameOver');
-    if (currentPrize > highScore) {
-      setHighScore(currentPrize);
-      localStorage.setItem('billionaire_highscore', currentPrize.toString());
+    submitScore(finalPrize);
+    if (finalPrize > highScore) {
+      setHighScore(finalPrize);
+      localStorage.setItem('billionaire_highscore', finalPrize.toString());
     }
   };
 
@@ -122,6 +199,7 @@ export default function App() {
       if (selectedOption === currentQuestion.correctAnswer) {
         if (currentLevel === gameQuestions.length - 1 || currentLevel === 29) {
           setGameState('won');
+          submitScore(1000000000);
           confetti({
             particleCount: 150,
             spread: 70,
@@ -152,13 +230,14 @@ export default function App() {
         setGameState('gameOver');
         setWalkedAwayAmount(null); // Indicates they lost and got safe prize
         const finalScore = safePrize;
+        submitScore(finalScore);
         if (finalScore > highScore) {
           setHighScore(finalScore);
           localStorage.setItem('billionaire_highscore', finalScore.toString());
         }
       }
     }, 1500);
-  }, [selectedOption, currentQuestion, currentLevel, safePrize, highScore]);
+  }, [selectedOption, currentQuestion, currentLevel, safePrize, highScore, submitScore]);
 
   const useFiftyFifty = () => {
     if (!lifelines.fiftyFifty || isAnswerRevealed) return;
@@ -211,8 +290,8 @@ export default function App() {
       suggested = others[Math.floor(Math.random() * others.length)];
     }
 
-    const letters = ['A', 'B', 'C', 'D'];
-    setAiResponse(`Friend: "Hey! I'm about 70% sure it's ${letters[suggested]}. I remember reading about it in a journal recently."`);
+    const letters = ['أ', 'ب', 'ج', 'د'];
+    setAiResponse(`صديقك: "مرحباً! أنا متأكد بنسبة 70% أنها ${letters[suggested]}. أتذكر أنني قرأت عن ذلك في مجلة مؤخراً."`);
   };
 
   const useAskAudience = () => {
@@ -262,40 +341,111 @@ export default function App() {
         </div>
       </div>
       
-      <h1 id="app-title-start" className="text-5xl font-black mb-4 tracking-tighter uppercase italic text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-white to-yellow-600 drop-shadow-[0_0_10px_rgba(250,204,21,0.4)]">
-        BILLIONAIRE
-      </h1>
-      <p className="text-blue-200/60 max-w-md mb-8 text-lg font-medium leading-relaxed tracking-wide">
-        Mathematics • Physics • Chemistry • Biology
-      </p>
+        <h1 id="app-title-start" className="text-4xl font-black mb-4 tracking-tighter uppercase italic text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-white to-yellow-600 drop-shadow-[0_0_10px_rgba(250,204,21,0.4)]">
+          من سيربح المليار
+        </h1>
+        <p className="text-blue-200/60 max-w-md mb-8 text-lg font-medium leading-relaxed tracking-wide text-right">
+          رياضيات • فيزياء • كيمياء • أحياء
+        </p>
 
-      {highScore > 0 && (
-        <div className="mb-8 px-6 py-2 bg-blue-900/20 rounded-full border border-blue-500/30">
-          <p className="text-xs font-black text-blue-300 uppercase tracking-[0.2em]">
-            HIGHEST SCORE: <span className="text-yellow-400">{formatMoney(highScore)}</span>
-          </p>
+      <div className="w-full max-w-md mb-8">
+        <h3 className="text-xs font-black text-blue-400 uppercase tracking-widest mb-4">اختر فئة اللعب</h3>
+        <div className="grid grid-cols-2 gap-3">
+          {(['رياضيات', 'فيزياء', 'كيمياء', 'أحياء', 'عام'] as Category[]).map(cat => {
+            const isSelected = selectedCategories.includes(cat);
+            return (
+              <button
+                key={cat}
+                id={`start-cat-${cat}`}
+                onClick={() => {
+                  if (isSelected) {
+                    if (selectedCategories.length > 1) {
+                      setSelectedCategories(prev => prev.filter(c => c !== cat));
+                    }
+                  } else {
+                    setSelectedCategories(prev => [...prev.filter(c => c !== 'عام'), cat]);
+                  }
+                }}
+                className={`p-3 border-2 rounded transition-all flex items-center gap-3 ${
+                  isSelected 
+                    ? 'border-blue-500 bg-blue-600/20 text-white' 
+                    : 'border-white/10 bg-white/5 text-slate-500 hover:bg-white/10'
+                }`}
+              >
+                <div className={isSelected ? 'text-blue-400' : 'text-slate-600'}>
+                  {CATEGORY_ICONS[cat]}
+                </div>
+                <span className="font-bold text-sm">{cat}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          onClick={() => {
+            // Quick toggle: Select all or Deselect others
+            if (selectedCategories.length === 4) {
+              setSelectedCategories(['عام']); // Reset to something minimal? No, let's keep at least one.
+            } else {
+              setSelectedCategories(['رياضيات', 'فيزياء', 'كيمياء', 'أحياء']);
+            }
+          }}
+          className="mt-4 text-[10px] text-blue-400/60 hover:text-blue-400 font-bold uppercase tracking-widest"
+        >
+          {selectedCategories.length === 4 ? 'إعادة تعيين الاختيارات' : 'اختيار الكل'}
+        </button>
+      </div>
+
+      <div className="w-full max-w-sm mb-12 space-y-4">
+        <div className="relative group">
+          <input
+            type="text"
+            value={playerName}
+            onChange={(e) => setPlayerName(e.target.value)}
+            placeholder="أدخل اسمك"
+            className="w-full bg-[#050B24] border-2 border-blue-500/50 p-4 font-black text-center focus:border-blue-400 focus:outline-none transition-all placeholder:opacity-30"
+            maxLength={15}
+          />
+          <div className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 rotate-45 bg-blue-500 shadow-[0_0_10px_#3b82f6]"></div>
+          <div className="absolute -right-1 top-1/2 -translate-y-1/2 w-2 h-2 rotate-45 bg-blue-500 shadow-[0_0_10px_#3b82f6]"></div>
+        </div>
+
+        <button
+          onClick={startGame}
+          className="w-full group relative px-12 py-5 bg-blue-600/20 hover:bg-blue-600/40 text-blue-100 border-2 border-blue-500 rounded font-black text-xl transition-all shadow-[0_0_20px_rgba(59,130,246,0.2)] hover:shadow-[0_0_30px_rgba(59,130,246,0.4)] uppercase tracking-widest"
+        >
+          <span className="relative z-10">دخول الحلبة</span>
+        </button>
+
+        <button
+          onClick={() => setIsOptionsOpen(true)}
+          className="w-full text-blue-400/60 hover:text-blue-400 font-bold uppercase tracking-widest text-[10px] transition-colors"
+        >
+          خيارات الجلسة
+        </button>
+      </div>
+
+      {leaderboard.length > 0 && (
+        <div className="w-full max-w-md mb-12 border border-blue-900/50 bg-[#050B24]/50 rounded p-6 backdrop-blur-sm">
+          <h3 className="text-xs font-black text-yellow-400/60 uppercase tracking-[0.3em] mb-4 text-center">كبار المليارديرات</h3>
+          <div className="space-y-2">
+            {leaderboard.map((entry, idx) => (
+              <div key={idx} className="flex justify-between items-center text-xs border-b border-white/5 pb-2">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-blue-400 w-4">{idx + 1}.</span>
+                  <span className="font-black uppercase tracking-wider">{entry.player_name}</span>
+                </div>
+                <span className="font-mono text-yellow-400">{formatMoney(entry.score)}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
-      <button
-        onClick={startGame}
-        className="group relative px-12 py-5 bg-blue-600/20 hover:bg-blue-600/40 text-blue-100 border-2 border-blue-500 rounded font-black text-xl transition-all shadow-[0_0_20px_rgba(59,130,246,0.2)] hover:shadow-[0_0_30px_rgba(59,130,246,0.4)] uppercase tracking-widest"
-      >
-        <span className="relative z-10">ENTER THE ARENA</span>
-      </button>
-
-      <button
-        onClick={() => setIsOptionsOpen(true)}
-        className="mt-4 text-blue-400/60 hover:text-blue-400 font-bold uppercase tracking-widest text-xs transition-colors"
-      >
-        GAME OPTIONS
-      </button>
-
-      <div className="mt-16 grid grid-cols-2 md:grid-cols-4 gap-6 opacity-60">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 opacity-60">
         {Object.entries(CATEGORY_ICONS).map(([cat, icon]) => (
-          <div key={cat} className="flex flex-col items-center px-4 py-3 bg-[#050B24] border border-blue-900/50 rounded min-w-[140px]">
+          <div key={cat} className="flex flex-col items-center px-4 py-3 bg-[#050B24] border border-blue-900/50 rounded min-w-[120px]">
              <div className="text-blue-400">{icon}</div>
-             <span className="text-[10px] mt-2 font-black uppercase tracking-[0.2em] text-blue-200">{cat}</span>
+             <span className="text-[9px] mt-2 font-black uppercase tracking-[0.2em] text-blue-200">{cat}</span>
           </div>
         ))}
       </div>
@@ -308,15 +458,15 @@ export default function App() {
       <div id="game-main-panel" className="lg:col-span-3 flex flex-col h-full relative p-4 md:p-6 overflow-y-auto">
         <div id="game-header" className="flex justify-between items-center mb-8">
           <div className="flex flex-col">
-            <h1 id="app-title-game" className="text-3xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-white to-yellow-600 drop-shadow-[0_0_10px_rgba(250,204,21,0.4)]">
-              BILLIONAIRE
+            <h1 id="app-title-game" className="text-3xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-white to-yellow-600 drop-shadow-[0_0_10px_rgba(250,204,21,0.4)] text-right w-full">
+              المليونير
             </h1>
-            <div className="flex gap-2 mt-2">
-              <span id="question-category-badge" className="px-3 py-1 bg-blue-900/40 border border-blue-500/50 rounded-full text-[10px] font-bold tracking-widest text-blue-300 uppercase">
+            <div className="flex gap-2 mt-2 justify-end w-full">
+              <span id="question-category-badge" className="px-3 py-1 bg-blue-900/40 border border-blue-500/50 rounded-full text-[10px] font-bold tracking-widest text-blue-300">
                 {currentQuestion.category}
               </span>
               <span id="question-number-badge" className="px-3 py-1 bg-white/10 border border-white/20 rounded-full text-[10px] font-bold tracking-widest text-white/60">
-                Q: {currentLevel + 1} / 30
+                سؤال: {currentLevel + 1} / 30
               </span>
             </div>
           </div>
@@ -344,7 +494,7 @@ export default function App() {
                   ? 'bg-blue-900/50 border-blue-400 hover:bg-blue-400 text-white' 
                   : 'bg-slate-900/20 border-slate-700 text-slate-600 opacity-40 cursor-not-allowed'
               }`}
-              title="Phone a Friend"
+              title="اتصال بصديق"
             >
               <Phone className="w-6 h-6" />
             </button>
@@ -357,7 +507,7 @@ export default function App() {
                   ? 'bg-blue-900/50 border-blue-400 hover:bg-blue-400 text-white' 
                   : 'bg-slate-900/20 border-slate-700 text-slate-600 opacity-40 cursor-not-allowed'
               }`}
-              title="Ask the Audience"
+              title="رأي الجمهور"
             >
               <Users className="w-6 h-6" />
             </button>
@@ -370,7 +520,7 @@ export default function App() {
                   ? 'bg-blue-900/50 border-blue-400 hover:bg-blue-400 text-white' 
                   : 'bg-slate-900/20 border-slate-700 text-slate-600 opacity-40 cursor-not-allowed'
               }`}
-              title="Ask Gemini AI"
+              title="مساعدة الذكاء الاصطناعي"
             >
               <Brain className="w-6 h-6" />
             </button>
@@ -392,14 +542,14 @@ export default function App() {
                 <div className="absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rotate-45 bg-[#020512] border-2 border-blue-500 shadow-[0_0_10px_#3b82f6]"></div>
                 <div className="absolute right-0 top-1/2 translate-x-1/2 -translate-y-1/2 w-4 h-4 rotate-45 bg-[#020512] border-2 border-blue-500 shadow-[0_0_10px_#3b82f6]"></div>
                 
-                <h2 id="current-question-text" className="relative text-xl md:text-2xl font-medium px-4 leading-relaxed max-w-3xl mx-auto">
+                <h2 id="current-question-text" className="relative text-lg md:text-xl font-medium px-4 leading-relaxed max-w-3xl mx-auto">
                   {currentQuestion.text}
                 </h2>
               </div>
 
               <div id="options-grid" className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 w-full">
                 {currentQuestion.options.map((option, index) => {
-                  const letter = ['A', 'B', 'C', 'D'][index];
+                  const letter = ['أ', 'ب', 'ج', 'د'][index];
                   const isCorrect = isAnswerRevealed && index === currentQuestion.correctAnswer;
                   const isWrong = isAnswerRevealed && selectedOption === index && index !== currentQuestion.correctAnswer;
                   const isSelected = selectedOption === index && !isAnswerRevealed;
@@ -449,7 +599,7 @@ export default function App() {
                     onClick={checkAnswer}
                     className="px-12 py-3 border-4 border-yellow-500 bg-yellow-500/20 text-white font-black hover:bg-yellow-500/40 transition-all uppercase tracking-[0.3em] text-base shadow-[0_0_30px_rgba(234,179,8,0.3)]"
                   >
-                    FINAL ANSWER?
+                    إجابة نهائية؟
                   </motion.button>
                 )}
               </div>
@@ -472,12 +622,12 @@ export default function App() {
                    {isLoadingAI ? <RotateCcw className="w-8 h-8 animate-spin" /> : audienceData ? <Users className="w-8 h-8" /> : <Brain className="w-8 h-8" />}
                 </div>
                 <div className="flex-1">
-                  <h4 className="font-black text-blue-300 mb-2 uppercase tracking-[0.2em] text-xs">Expert Consensus</h4>
+                  <h4 className="font-black text-blue-300 mb-2 uppercase tracking-[0.2em] text-xs">إجماع الخبراء</h4>
                   {isLoadingAI ? (
-                    <p className="text-blue-100 italic animate-pulse text-lg text-left">Analyzing question data...</p>
+                    <p className="text-blue-100 italic animate-pulse text-lg text-left">يرجى الانتظار، جاري تحليل السؤال...</p>
                   ) : audienceData ? (
                     <div className="flex flex-col gap-4">
-                      <p className="text-blue-100 font-bold uppercase tracking-widest text-[10px]">Audience Poll Results</p>
+                      <p className="text-blue-100 font-bold uppercase tracking-widest text-[10px]">نتائج تصويت الجمهور</p>
                       <div className="flex items-end gap-2 h-20">
                         {audienceData.map((val, idx) => (
                           <div key={idx} className="flex-1 flex flex-col items-center gap-1 group">
@@ -485,7 +635,7 @@ export default function App() {
                               className="w-full bg-blue-500/40 border-t border-blue-400 rounded-t transition-all group-hover:bg-blue-500/60" 
                               style={{ height: `${val}%` }} 
                              />
-                             <span className="text-[10px] font-black">{['A', 'B', 'C', 'D'][idx]} {val}%</span>
+                             <span className="text-[10px] font-black">{['أ', 'ب', 'ج', 'د'][idx]} {val}%</span>
                           </div>
                         ))}
                       </div>
@@ -565,7 +715,7 @@ export default function App() {
         </div>
 
         <div className="mt-8 pt-6 border-t border-blue-900/50">
-          <div className="text-[9px] uppercase tracking-[0.2em] text-blue-400 mb-2 font-black">Current Pot</div>
+          <div className="text-[9px] uppercase tracking-[0.2em] text-blue-400 mb-2 font-black">الجائزة الحالية</div>
           <div id="current-pot-display" className="text-4xl font-mono font-black text-white tabular-nums tracking-tighter">
             {formatMoney(currentPrize)}
           </div>
@@ -579,7 +729,7 @@ export default function App() {
                 : 'bg-slate-900/20 border-slate-800 text-slate-600 cursor-not-allowed'
             }`}
           >
-            Walk Away
+            انسحاب
           </button>
         </div>
       </div>
@@ -607,16 +757,16 @@ export default function App() {
              </div>
           </div>
           <h2 className="text-4xl font-black mb-3 uppercase tracking-tighter italic">
-            {isWalkAway ? 'Wise Choice' : 'Bankrupted'}
+            {isWalkAway ? 'قرار حكيم' : 'خسرت كل شيء'}
           </h2>
           <p className="text-blue-200/60 mb-6 text-base font-medium leading-relaxed">
             {isWalkAway 
-              ? "You've chosen to walk away with your hard-earned winnings." 
-              : "You lost it all on a tough question. But you walk away with your safety net!"}
+              ? "لقد اخترت الانسحاب مع أرباحك التي حصلت عليها بجهد." 
+              : "لقد خسرت كل شيء في سؤال صعب. لكنك تخرج مع جائزة الأمان!"}
           </p>
           
           <div className="mb-8 p-6 border-y border-white/10 bg-white/5">
-             <p className="text-blue-400 text-[10px] font-black uppercase tracking-[0.3em] mb-1">Final Payout</p>
+             <p className="text-blue-400 text-[10px] font-black uppercase tracking-[0.3em] mb-1">الجائزة النهائية</p>
              <h3 className="text-4xl font-black text-yellow-400 tabular-nums">{formatMoney(finalPrize)}</h3>
           </div>
 
@@ -625,7 +775,7 @@ export default function App() {
             onClick={startGame}
             className="w-full py-5 border-2 border-blue-500 text-blue-100 font-black hover:bg-blue-600 transition-all text-xl uppercase tracking-widest shadow-[0_0_20px_rgba(59,130,246,0.2)]"
           >
-            RETRY TO BILLION
+            محاولة أخرى
           </button>
         </div>
       </motion.div>
@@ -650,15 +800,15 @@ export default function App() {
              </div>
           </div>
           <h2 className="text-7xl font-black mb-6 uppercase tracking-tighter italic text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 via-white to-yellow-600 drop-shadow-[0_0_20px_rgba(250,204,21,0.6)]">
-            BILLIONAIRE
+            المليونير
           </h2>
           <p className="text-blue-100 mb-12 text-xl font-medium max-w-lg mx-auto opacity-80 leading-relaxed">
-            Ultimate mastery achieved across all scientific disciplines. You have officially claimed the billion-dollar prize!
+            تم تحقيق السيادة المطلقة. لقد حصلت رسمياً على جائزة المليار!
           </p>
           
           <div className="mb-12 py-10 bg-gradient-to-r from-yellow-600 to-yellow-400 text-black rounded-xl shadow-2xl relative">
              <div className="absolute inset-0 bg-white/20 animate-pulse mix-blend-overlay"></div>
-             <p className="text-xs font-black uppercase tracking-[0.5em] mb-3 opacity-90">CERTIFIED WALLET BALANCE</p>
+             <p className="text-xs font-black uppercase tracking-[0.5em] mb-3 opacity-90">رصيد المحفظة المعتمد</p>
              <h3 className="text-7xl font-black tabular-nums tracking-tighter">$1,000,000,000</h3>
           </div>
 
@@ -666,12 +816,96 @@ export default function App() {
             onClick={startGame}
             className="group relative px-16 py-6 border-4 border-white text-white font-black hover:bg-white hover:text-black transition-all text-2xl uppercase tracking-widest overflow-hidden"
           >
-            <span className="relative z-10 italic">DOMINATE AGAIN</span>
+            <span className="relative z-10 italic">العب مرة أخرى</span>
           </button>
         </div>
       </div>
     </motion.div>
   );
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.name.endsWith('.pdf')) {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        const typedarray = new Uint8Array(event.target?.result as ArrayBuffer);
+        try {
+          const pdf = await pdfjsLib.getDocument(typedarray).promise;
+          let fullText = "";
+          for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const textContent = await page.getTextContent();
+            fullText += textContent.items.map((item: any) => item.str).join(" ") + "\n";
+          }
+          
+          if (!fullText.trim()) {
+            alert("No text found in PDF.");
+            return;
+          }
+
+          // Send to Gemini for parsing
+          const res = await fetch('/api/parse-questions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: fullText })
+          });
+          const questions = await res.json();
+          if (Array.isArray(questions) && questions.length > 0) {
+            setCustomQuestions(questions);
+            alert(`قام الذكاء الاصطناعي بتحليل ${questions.length} سؤال من ملف الـ PDF!`);
+          } else {
+            alert("لم يتمكن الذكاء الاصطناعي من العثور على أي أسئلة في ملف الـ PDF.");
+          }
+        } catch (err) {
+          console.error("PDF Parsing Error:", err);
+          alert("خطأ في قراءة ملف الـ PDF.");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = event.target?.result as string;
+      
+      if (file.name.endsWith('.json')) {
+        try {
+          const data = JSON.parse(content);
+          if (Array.isArray(data)) {
+            setCustomQuestions(data);
+            alert(`تم تحميل ${data.length} سؤال مخصص من ملف JSON!`);
+          }
+        } catch (err) {
+          alert("تنسيق JSON غير صالح.");
+        }
+      } else if (file.name.endsWith('.csv')) {
+        Papa.parse(content, {
+          header: true,
+          complete: (results) => {
+            const parsed = results.data.map((row: any, i: number) => ({
+              id: `custom-${i}`,
+              category: 'General' as Category,
+              difficulty: parseInt(row.difficulty) || 1,
+              text: row.question || row.text,
+              options: [row.optionA || row.A, row.optionB || row.B, row.optionC || row.C, row.optionD || row.D],
+              correctAnswer: ['A', 'B', 'C', 'D'].indexOf(row.correct || row.answer)
+            })).filter((q: any) => q.text && q.options.every((o: any) => o));
+            
+            if (parsed.length > 0) {
+              setCustomQuestions(parsed as Question[]);
+              alert(`تم تحميل ${parsed.length} سؤال مخصص من ملف CSV!`);
+            } else {
+              alert("لم يتم العثور على أسئلة صالحة في ملف CSV. الأعمدة المطلوبة: question, A, B, C, D, answer (A/B/C/D)");
+            }
+          }
+        });
+      }
+    };
+    reader.readAsText(file);
+  };
 
   const renderOptions = () => (
     <motion.div
@@ -682,17 +916,38 @@ export default function App() {
     >
       <div className="max-w-lg w-full bg-[#050B24] border-2 border-blue-500/50 p-8 rounded shadow-[0_0_50px_rgba(59,130,246,0.3)]">
         <div className="flex justify-between items-center mb-8">
-          <h2 className="text-2xl font-black uppercase tracking-tighter italic">Session Options</h2>
+          <h2 className="text-2xl font-black uppercase tracking-tighter italic">خيارات الجلسة</h2>
           <button onClick={() => setIsOptionsOpen(false)} className="text-slate-500 hover:text-white">
             <XCircle className="w-6 h-6" />
           </button>
         </div>
 
-        <div className="space-y-8">
+        <div className="space-y-8 overflow-y-auto max-h-[60vh] pr-2">
           <div>
-            <h3 className="text-xs font-black text-blue-400 uppercase tracking-widest mb-4">Question Categories</h3>
+            <h3 className="text-xs font-black text-blue-400 uppercase tracking-widest mb-4">مصدر الأسئلة</h3>
+            <div className="space-y-4">
+              <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-blue-500/30 rounded bg-blue-600/5 hover:bg-blue-600/10 cursor-pointer transition-all">
+                <div className="flex flex-col items-center justify-center pt-5 pb-6">
+                  <Upload className="w-8 h-8 text-blue-400 mb-2" />
+                  <p className="text-[10px] font-black tracking-widest uppercase text-blue-300">رفع ملف JSON أو CSV أو PDF</p>
+                  <p className="text-[8px] text-blue-300/40 mt-1 uppercase text-center px-4">سيقوم الذكاء الاصطناعي بتحليل الـ PDF تلقائياً</p>
+                </div>
+                <input type="file" className="hidden" accept=".json,.csv,.pdf" onChange={handleFileUpload} />
+              </label>
+              
+              {customQuestions && (
+                <div className="flex justify-between items-center bg-blue-600/20 p-3 rounded border border-blue-500/30">
+                  <span className="text-[10px] font-bold text-blue-100">{customQuestions.length} أسئلة مخصصة نشطة</span>
+                  <button onClick={() => setCustomQuestions(null)} className="text-[9px] font-black text-red-400 hover:text-red-300 uppercase underline">إزالة</button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-xs font-black text-blue-400 uppercase tracking-widest mb-4">فئات الأسئلة</h3>
             <div className="grid grid-cols-2 gap-3">
-              {(['Mathematics', 'Physics', 'Chemistry', 'Biology'] as Category[]).map(cat => {
+              {(['رياضيات', 'فيزياء', 'كيمياء', 'أحياء'] as Category[]).map(cat => {
                 const isSelected = selectedCategories.includes(cat);
                 return (
                   <button
@@ -721,17 +976,17 @@ export default function App() {
           </div>
 
           <div className="pt-8 border-t border-white/5">
-            <h3 className="text-xs font-black text-red-400 uppercase tracking-widest mb-4">Danger Zone</h3>
+            <h3 className="text-xs font-black text-red-400 uppercase tracking-widest mb-4">منطقة الخطر</h3>
             <button 
               onClick={() => {
-                if (confirm("This will permanently reset your high score. Are you sure?")) {
+                if (confirm("سيؤدي هذا إلى إعادة تعيين أعلى درجة بشكل دائم. هل أنت متأكد؟")) {
                   setHighScore(0);
                   localStorage.removeItem('billionaire_highscore');
                 }
               }}
               className="w-full py-4 border-2 border-red-500/30 text-red-400 font-bold hover:bg-red-500 hover:text-white transition-all uppercase tracking-widest text-xs"
             >
-              Reset High Score
+              إعادة تعيين أعلى درجة
             </button>
           </div>
         </div>
@@ -740,21 +995,23 @@ export default function App() {
           onClick={() => setIsOptionsOpen(false)}
           className="w-full mt-10 py-5 bg-blue-600 text-white font-black hover:bg-blue-500 transition-all uppercase tracking-widest shadow-lg shadow-blue-600/20"
         >
-          SAVE & CLOSE
+          حفظ وإغلاق
         </button>
       </div>
     </motion.div>
   );
 
   return (
-    <div className="font-sans antialiased">
-      <AnimatePresence>
-        {isOptionsOpen && renderOptions()}
-      </AnimatePresence>
-      {gameState === 'start' && renderStart()}
-      {(gameState === 'playing' || gameState === 'gameOver' || gameState === 'won') && renderGame()}
-      {gameState === 'gameOver' && renderGameOver()}
-      {gameState === 'won' && renderWin()}
+    <div className="font-sans antialiased bg-black min-h-screen flex justify-center">
+      <div className="w-full max-w-5xl bg-[#020512] relative overflow-hidden shadow-2xl">
+        <AnimatePresence>
+          {isOptionsOpen && renderOptions()}
+        </AnimatePresence>
+        {gameState === 'start' && renderStart()}
+        {(gameState === 'playing' || gameState === 'gameOver' || gameState === 'won') && renderGame()}
+        {gameState === 'gameOver' && renderGameOver()}
+        {gameState === 'won' && renderWin()}
+      </div>
     </div>
   );
 }

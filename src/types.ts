@@ -1,4 +1,4 @@
-export type Category = 'Mathematics' | 'Physics' | 'Chemistry' | 'Biology' | 'General';
+export type Category = 'رياضيات' | 'فيزياء' | 'كيمياء' | 'أحياء' | 'عام';
 
 export interface Question {
   id: string;

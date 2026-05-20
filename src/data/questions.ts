@@ -1,4 +1,5 @@
 import { Question } from '../types';
+import { MATH_PDF_QUESTIONS, BIOLOGY_PDF_QUESTIONS, PHYSICS_PDF_QUESTIONS, CHEMISTRY_PDF_QUESTIONS } from './pdf_questions';
 
 // Prize ladder for 30 levels
 export const PRIZES = [
@@ -13,250 +14,90 @@ export const PRIZES = [
 export const SAFETY_LEVELS = [5, 10, 15, 20, 25, 30];
 
 export const QUESTIONS: Question[] = [
-  // Level 1-5 (Easy)
+  ...MATH_PDF_QUESTIONS,
+  ...BIOLOGY_PDF_QUESTIONS,
+  ...PHYSICS_PDF_QUESTIONS,
+  ...CHEMISTRY_PDF_QUESTIONS,
+  // Remaining categories can be added later
   {
-    id: 'm1',
-    category: 'Mathematics',
+    id: 'g-1',
+    category: 'عام',
     difficulty: 1,
-    text: 'What is the value of 5 + (3 × 2)?',
-    options: ['16', '11', '10', '13'],
-    correctAnswer: 1
+    text: 'ما هي عاصمة المملكة العربية السعودية؟',
+    options: ['جدة', 'الدمام', 'الرياض', 'مكة المكرمة'],
+    correctAnswer: 2
   },
   {
-    id: 'p1',
-    category: 'Physics',
+    id: 'g-2',
+    category: 'عام',
     difficulty: 2,
-    text: 'What is the SI unit of force?',
-    options: ['Joule', 'Pascal', 'Newton', 'Watt'],
+    text: 'ما هو أكبر كوكب في المجموعة الشمسية؟',
+    options: ['المريخ', 'الأرض', 'المشتري', 'زحل'],
     correctAnswer: 2
   },
   {
-    id: 'c1',
-    category: 'Chemistry',
+    id: 'g-3',
+    category: 'عام',
     difficulty: 3,
-    text: 'What is the chemical symbol for Gold?',
-    options: ['Ag', 'Au', 'Fe', 'Gd'],
+    text: 'من هو مخترع المصباح الكهربائي؟',
+    options: ['ألكسندر جراهام بيل', 'توماس إديسون', 'نيكولا تسلا', 'آينشتاين'],
     correctAnswer: 1
   },
   {
-    id: 'b1',
-    category: 'Biology',
+    id: 'g-4',
+    category: 'عام',
     difficulty: 4,
-    text: 'Which organ in the human body is responsible for pumping blood?',
-    options: ['Lungs', 'Liver', 'Heart', 'Kidney'],
+    text: 'ما هو الرمز الكيميائي للماء؟',
+    options: ['CO2', 'O2', 'H2O', 'NaCl'],
     correctAnswer: 2
   },
   {
-    id: 'm2',
-    category: 'Mathematics',
+    id: 'g-5',
+    category: 'عام',
     difficulty: 5,
-    text: 'What is the square root of 144?',
-    options: ['12', '14', '11', '16'],
-    correctAnswer: 0
+    text: 'كم عدد قارات العالم؟',
+    options: ['5', '6', '7', '8'],
+    correctAnswer: 2
   },
-  // Level 6-10
   {
-    id: 'p2',
-    category: 'Physics',
+    id: 'g-6',
+    category: 'عام',
     difficulty: 6,
-    text: 'What is the speed of light in a vacuum?',
-    options: ['300,000 km/s', '150,000 km/s', '1,000,000 km/s', '200,000 km/s'],
-    correctAnswer: 0
+    text: 'ما هي العملة الرسمية في اليابان؟',
+    options: ['الدولار', 'اليورو', 'الين', 'الريال'],
+    correctAnswer: 2
   },
   {
-    id: 'c2',
-    category: 'Chemistry',
+    id: 'g-7',
+    category: 'عام',
     difficulty: 7,
-    text: 'Which gas is most abundant in Earth\'s atmosphere?',
-    options: ['Oxygen', 'Carbon Dioxide', 'Nitrogen', 'Argon'],
-    correctAnswer: 2
+    text: 'ما هو الحيوان الذي يُلقب بسفينة الصحراء؟',
+    options: ['الحصان', 'الجمل', 'الحمار', 'الفيل'],
+    correctAnswer: 1
   },
   {
-    id: 'b2',
-    category: 'Biology',
+    id: 'g-8',
+    category: 'عام',
     difficulty: 8,
-    text: 'What is the powerhouse of the cell?',
-    options: ['Nucleus', 'Mitochondria', 'Ribosome', 'Vacuole'],
-    correctAnswer: 1
+    text: 'ما هي اللغة الرسمية في البرازيل؟',
+    options: ['الإسبانية', 'الإنجليزية', 'البرتغالية', 'الفرنسية'],
+    correctAnswer: 2
   },
   {
-    id: 'm3',
-    category: 'Mathematics',
+    id: 'g-9',
+    category: 'عام',
     difficulty: 9,
-    text: 'What is the value of Pi (π) rounded to two decimal places?',
-    options: ['3.12', '3.16', '3.14', '3.18'],
+    text: 'من هو صاحب لقب "عميد الأدب العربي"؟',
+    options: ['عباس العقاد', 'نجيب محفوظ', 'طه حسين', 'مصطفى الرافعي'],
     correctAnswer: 2
   },
   {
-    id: 'p3',
-    category: 'Physics',
+    id: 'g-10',
+    category: 'عام',
     difficulty: 10,
-    text: 'Who is known as the father of modern physics?',
-    options: ['Isaac Newton', 'Albert Einstein', 'James Clerk Maxwell', 'Niels Bohr'],
-    correctAnswer: 1
-  },
-  // Level 11-15
-  {
-    id: 'c3',
-    category: 'Chemistry',
-    difficulty: 11,
-    text: 'What is the pH of pure water?',
-    options: ['0', '7', '14', '5'],
-    correctAnswer: 1
-  },
-  {
-    id: 'b3',
-    category: 'Biology',
-    difficulty: 12,
-    text: 'How many chromosomes are in a normal human cell?',
-    options: ['44', '48', '46', '23'],
+    text: 'ما هو أصغر محيط في العالم؟',
+    options: ['المحيط الهادي', 'المحيط الأطلسي', 'المحيط المتجمد الشمالي', 'المحيط الهندي'],
     correctAnswer: 2
-  },
-  {
-    id: 'm4',
-    category: 'Mathematics',
-    difficulty: 13,
-    text: 'What is derivative of x² with respect to x?',
-    options: ['2x', 'x', '2', 'x²/2'],
-    correctAnswer: 0
-  },
-  {
-    id: 'p4',
-    category: 'Physics',
-    difficulty: 14,
-    text: 'Which law states that for every action, there is an equal and opposite reaction?',
-    options: ['Newton\'s First Law', 'Newton\'s Second Law', 'Newton\'s Third Law', 'Law of Gravity'],
-    correctAnswer: 2
-  },
-  {
-    id: 'c4',
-    category: 'Chemistry',
-    difficulty: 15,
-    text: 'What is the most electronegative element in the periodic table?',
-    options: ['Oxygen', 'Chlorine', 'Fluorine', 'Nitrogen'],
-    correctAnswer: 2
-  },
-  // Level 16-20
-  {
-    id: 'b4',
-    category: 'Biology',
-    difficulty: 16,
-    text: 'What is the primary pigment used in photosynthesis?',
-    options: ['Carotene', 'Xanthophyll', 'Chlorophyll', 'Hemoglobin'],
-    correctAnswer: 2
-  },
-  {
-    id: 'm5',
-    category: 'Mathematics',
-    difficulty: 17,
-    text: 'In statistics, what is the middle value in a list of numbers sorted in order?',
-    options: ['Mean', 'Mode', 'Median', 'Range'],
-    correctAnswer: 2
-  },
-  {
-    id: 'p5',
-    category: 'Physics',
-    difficulty: 18,
-    text: 'What type of lens is used to correct nearsightedness (myopia)?',
-    options: ['Convex', 'Concave', 'Bifocal', 'Cylindrical'],
-    correctAnswer: 1
-  },
-  {
-    id: 'c5',
-    category: 'Chemistry',
-    difficulty: 19,
-    text: 'What is the name of the bond formed by sharing electron pairs?',
-    options: ['Ionic bond', 'Hydrogen bond', 'Covalent bond', 'Metallic bond'],
-    correctAnswer: 2
-  },
-  {
-    id: 'b5',
-    category: 'Biology',
-    difficulty: 20,
-    text: 'What is the largest bone in the human body?',
-    options: ['Skull', 'Humerus', 'Femur', 'Tibia'],
-    correctAnswer: 2
-  },
-  // Level 21-25
-  {
-    id: 'm6',
-    category: 'Mathematics',
-    difficulty: 21,
-    text: 'What is the sum of the interior angles of a hexagon?',
-    options: ['540°', '720°', '900°', '360°'],
-    correctAnswer: 1
-  },
-  {
-    id: 'p6',
-    category: 'Physics',
-    difficulty: 22,
-    text: 'What is the first law of thermodynamics?',
-    options: ['Entropy always increases', 'Energy cannot be created or destroyed', 'Absolute zero cannot be reached', 'Mass is energy'],
-    correctAnswer: 1
-  },
-  {
-    id: 'c6',
-    category: 'Chemistry',
-    difficulty: 23,
-    text: 'Who discovered the element Radium?',
-    options: ['Marie Curie', 'Dmitri Mendeleev', 'Antoine Lavoisier', 'John Dalton'],
-    correctAnswer: 0
-  },
-  {
-    id: 'b6',
-    category: 'Biology',
-    difficulty: 24,
-    text: 'Which molecule carries the genetic instruction in all living organisms?',
-    options: ['RNA', 'Protein', 'DNA', 'ATP'],
-    correctAnswer: 2
-  },
-  {
-    id: 'm7',
-    category: 'Mathematics',
-    difficulty: 25,
-    text: 'A triangle with all sides of equal length is called what?',
-    options: ['Isosceles', 'Scalene', 'Equilateral', 'Right-angled'],
-    correctAnswer: 2
-  },
-  // Level 26-30
-  {
-    id: 'p7',
-    category: 'Physics',
-    difficulty: 26,
-    text: 'What principle explains why airplanes fly?',
-    options: ['Bernoulli\'s Principle', 'Archimedes\' Principle', 'Pascal\'s Law', 'Ohm\'s Law'],
-    correctAnswer: 0
-  },
-  {
-    id: 'c7',
-    category: 'Chemistry',
-    difficulty: 27,
-    text: 'What is the process of converting a liquid directly to a gas at a temperature below its boiling point?',
-    options: ['Condensation', 'Sublimation', 'Evaporation', 'Freezing'],
-    correctAnswer: 2
-  },
-  {
-    id: 'b7',
-    category: 'Biology',
-    difficulty: 28,
-    text: 'What is the name of the process by which cells divide into two identical daughter cells?',
-    options: ['Meiosis', 'Mitosis', 'Osmosis', 'Diffusion'],
-    correctAnswer: 1
-  },
-  {
-    id: 'm8',
-    category: 'Mathematics',
-    difficulty: 29,
-    text: 'What is the value of e^0?',
-    options: ['0', 'e', 'Infinity', '1'],
-    correctAnswer: 3
-  },
-  {
-    id: 'p8',
-    category: 'Physics',
-    difficulty: 30,
-    text: 'What is the half-life of Carbon-14 approximately?',
-    options: ['1,000 years', '5,730 years', '10,500 years', '2,400 years'],
-    correctAnswer: 1
   }
 ];
+
